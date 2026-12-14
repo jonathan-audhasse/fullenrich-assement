@@ -14,7 +14,7 @@
 
 - I chose a hit rate of 0.3 for the gamertag (`gamertagHitRate` in the `gamma` provider), lower than for the email (0.4 to 0.6) and the phone (0.5), because I think a gamertag is rarer to find.
 
-## US4
+# US4
 
 ```sh
 make load
@@ -27,7 +27,7 @@ error "provider beta: insufficient credits": 38
 ```
 
 
-The output api display:
+The output server display:
 ```sh
 ...
 2026/12/14 00:00:20 INFO creating enrichment fields=[FIELD_EMAIL]
@@ -53,6 +53,68 @@ The output api display:
 ...
 ```
 
+If I change the different hit ratio to 1, it results of a 100% failure.
+
+```sh
+make load
+go run ./cmd/load -n 100
+created 100 enrichments, waiting 3s...
+STATUS_FAILED      83
+STATUS_DONE        17
+error "provider alpha: insufficient credits": 58
+error "provider beta: insufficient credits": 25
+
+...
+
+➜  make load
+go run ./cmd/load -n 100
+created 100 enrichments, waiting 3s...
+STATUS_FAILED      100
+error "provider alpha: insufficient credits": 57
+error "provider beta: insufficient credits": 43
+```
+
+The current given ratio result a of a FAILED/DONE ratio around 17/83. about 85% of a 100-enrichment load fails with 10 credits per provider.
+
+```sh
+make load
+go run ./cmd/load -n 100
+created 100 enrichments, waiting 3s...
+STATUS_FAILED      84
+STATUS_DONE        16
+error "provider alpha: insufficient credits": 45
+error "provider beta: insufficient credits": 39
+
+...
+
+➜  make load
+go run ./cmd/load -n 100
+created 100 enrichments, waiting 3s...
+STATUS_FAILED      82
+STATUS_DONE        18
+error "provider beta: insufficient credits": 37
+error "provider alpha: insufficient credits": 45
+
+...
+
+➜  make load
+go run ./cmd/load -n 100
+created 100 enrichments, waiting 3s...
+STATUS_DONE        17
+STATUS_FAILED      83
+error "provider beta: insufficient credits": 37
+error "provider alpha: insufficient credits": 46
+```
+
+- The waterfall is still bounded by the total credits. With 10 credits per provider, at most about 20 calls can return data.
+- An empty credit pool fails the whole enrichment instead of moving to the next provider: when alpha has no credit left, an enrichment that asks for an email is `FAILED`, even though beta can also find emails.
+- Beta spends credits on data nobody asked for: it always looks for the email and the phone, even when only the phone is missing, and the email it finds is then discarded. It is minor: as beta comes after alpha, it does not change much for the emails.
+
+## What I would do for US4
+
+- Skip a provider whose credit pool is empty and move to the next one, and check the balance **before** calling the provider, so no call (up to 10 s with real APIs) is wasted.
+- Beta should only look for the missing fields: today it can spend a credit on an email nobody asked for. This does not raise the hit rate, but it saves credits, so more enrichments can be paid and fewer end `FAILED`.
+- With real data (hit rate, cost, quality and latency per provider and field), optimize the order of the waterfall. For example, for email + phone, calling beta first can find both in one call. It is close to US5.
 
 # Trade-offs
 
@@ -70,7 +132,15 @@ The output api display:
 - I would add integration tests for the repository, with a Postgres started through testcontainers for example.
 - (US1) I would prefer cursor pagination over `LIMIT/OFFSET`: with an offset, Postgres still reads all the rows before the offset, then skips them, so pages get slower the further you go. A cursor (the `created_at` and `id` of the last item) lets Postgres jump directly to the next page with the index.
 - (US2) I would add a transactional outbox. Today `Create` inserts the enrichment in Postgres, then publishes to NATS: the two are not atomic, so if the publish fails the enrichment is saved but never processed (it is marked `FAILED` as a workaround). With an outbox, the repository writes the message to an `outbox` table in the same transaction as the enrichment, and a relay publishes it to NATS until it succeeds. The workers must then be idempotent, because a message can be delivered twice and each provider call can cost a credit.
+- (US4) If a real provider offers a bulk API, I would batch the calls: each worker collects the enrichments waiting for its provider, then calls the provider once for all of them every N seconds (or as soon as the batch is full), instead of one call per enrichment. It cuts the number of slow calls (up to 10 s each). The cost is that a single enrichment can wait up to N seconds before its call, so N must stay small.
 
-# Questions
 
-1. Was it deliberate not to include unit tests in the provided skeleton?
+# (US5) Which functional system or workflow would you consider to let users choose their own waterfall?
+
+The waterfall order comes from `Steps`. A custom waterfall can be, for each field, an ordered list of providers. For example, email: beta → alpha; phone: beta. If the user has not created a custom waterfall, the default one is used.
+
+The custom waterfall is stored as JSON in a dedicated table linked to the user (or tenant) account: a `waterfall` table (owner, name, steps as `jsonb`). A `waterfall` `jsonb` column on the `enrichment` table keeps a snapshot of the waterfall used, and a new port, `WaterfallRepository`, is used by the service when an enrichment is created.
+
+`waterfall.First` and `Next` take the enrichment's steps instead of the global `Steps`, which becomes the default. The workers and NATS subjects do not change. The proto gets `CreateWaterfall` and `ListWaterfalls`, an optional `waterfall_id` in `CreateEnrichmentRequest`, and the `Enrichment` message returns the waterfall used.
+
+

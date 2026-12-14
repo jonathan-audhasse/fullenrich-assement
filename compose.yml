@@ -9,7 +9,6 @@ services:
        - dev
     volumes:
       - .:/fullenrich:rw
-    env_file: .env
     tty: true
     stop_signal: SIGINT
     entrypoint: tail -f /dev/null
