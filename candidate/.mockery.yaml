@@ -1,0 +1,27 @@
+template: testify
+packages:
+  fullenrich-light/internal/enrichment:
+    config:
+      dir: gen/mocks/enrichment
+      pkgname: mocks
+      filename: '{{.InterfaceName | snakecase}}.go'
+    interfaces:
+      Repository:
+      Publisher:
+      Service:
+  google.golang.org/grpc:
+    config:
+      dir: gen/mocks/grpc
+      pkgname: mocks
+      filename: '{{.InterfaceName | snakecase}}.go'
+    interfaces:
+      # The gRPC server stream ListEnrichments writes to.
+      ServerStreamingServer:
+  fullenrich-light/internal/provider:
+    config:
+      dir: gen/mocks/provider
+      pkgname: mocks
+      filename: '{{.InterfaceName | snakecase}}.go'
+    interfaces:
+      # The credit pool a provider bills.
+      Credits:

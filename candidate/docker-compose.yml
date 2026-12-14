@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: fullenrich
+      POSTGRES_PASSWORD: fullenrich
+      POSTGRES_DB: fullenrich
+    ports:
+      - "5433:5432"
+    volumes:
+      # Every *.sql file in db/ runs once, in alphabetical order, on a fresh volume.
+      - ./db:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
+
+  nats:
+    image: nats:2.10-alpine
+    ports:
+      - "4223:4222"
+
+volumes:
+  pgdata:

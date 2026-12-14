@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FullEnrich light</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --border: #e3e3de;
+    --accent: #3b5bdb; --ok: #2b8a3e; --ok-bg: #e6f4ea; --warn: #b26b00; --warn-bg: #fff4e0;
+    --err: #c92a2a; --err-bg: #fdeaea; --idle-bg: #efefea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141413; --panel: #1e1e1c; --text: #ececea; --muted: #9a9a94; --border: #33332f;
+      --accent: #7c95f5; --ok: #69db7c; --ok-bg: #1f3325; --warn: #ffc078; --warn-bg: #3a2c14;
+      --err: #ff8787; --err-bg: #3d1f1f; --idle-bg: #2a2a27;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .grid { margin-bottom: 16px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  form .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+  @media (max-width: 600px) { form .row { grid-template-columns: 1fr; } }
+  input[type=text], input[type=number], select {
+    width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--bg); color: var(--text); font: inherit;
+  }
+  .fields { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+  .fields label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+  .fields label.disabled { color: var(--muted); cursor: not-allowed; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button {
+    padding: 7px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel);
+    color: var(--text); font: inherit; cursor: pointer;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.link { border: none; background: none; color: var(--err); padding: 2px 4px; }
+  .msg { margin-top: 10px; padding: 8px 10px; border-radius: 6px; display: none; }
+  .msg.error { display: block; background: var(--err-bg); color: var(--err); }
+  .msg.ok { display: block; background: var(--ok-bg); color: var(--ok); }
+  .toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .counts { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+  select { width: auto; }
+  select:disabled { color: var(--muted); cursor: not-allowed; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+  td.mono, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; background: var(--idle-bg); }
+  .badge.DONE { background: var(--ok-bg); color: var(--ok); }
+  .badge.FAILED { background: var(--err-bg); color: var(--err); }
+  .badge.PROCESSING { background: var(--warn-bg); color: var(--warn); }
+  .data { display: grid; gap: 2px; }
+  .data .k { color: var(--muted); }
+  .data .missing { color: var(--muted); font-style: italic; }
+  .error-text { color: var(--err); }
+  .empty-row { color: var(--muted); text-align: center; padding: 24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>FullEnrich light</h1>
+  <p class="sub">Test page for the gRPC API. Refreshes every 2 seconds.</p>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>New enrichment</h2>
+      <form id="create">
+        <div class="row">
+          <input type="text" name="first_name" placeholder="First name" value="Ada">
+          <input type="text" name="last_name" placeholder="Last name" value="Lovelace">
+          <input type="text" name="domain" placeholder="Domain" value="example.com">
+        </div>
+        <div class="fields" id="fields"></div>
+        <div class="actions">
+          <button class="primary" type="submit">Create</button>
+          <span style="color: var(--muted)">or</span>
+          <input type="number" id="random-count" value="10" min="1" max="200" style="width: 80px">
+          <button type="button" id="random">Create random</button>
+        </div>
+      </form>
+      <div class="msg" id="create-msg"></div>
+    </section>
+
+  </div>
+
+  <section class="panel">
+    <div class="toolbar">
+      <h2 style="margin: 0">Enrichments</h2>
+      <select id="status-filter" disabled title="ListEnrichmentsRequest has no status field yet">
+        <option value="">All statuses</option>
+      </select>
+      <div class="counts" id="counts"></div>
+    </div>
+    <div class="msg" id="list-msg"></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Person</th><th>Status</th><th>Data</th><th>Error</th><th>Created</th><th>ID</th><th></th></tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const META = new Set(["id", "first_name", "last_name", "domain", "fields", "status", "error", "created_at", "updated_at"]);
+const FIRST = ["Ada", "Alan", "Grace", "Linus", "Margaret", "Ken", "Barbara", "Dennis", "Frances", "Tim"];
+const LAST = ["Lovelace", "Turing", "Hopper", "Torvalds", "Hamilton", "Thompson", "Liskov", "Ritchie", "Allen", "Berners-Lee"];
+const DOMAINS = ["example.com", "acme.io", "initech.com", "globex.fr", "umbrella.co"];
+
+let fieldNames = []; // available fields only
+
+const $ = (id) => document.getElementById(id);
+const short = (s, prefix) => (s || "").replace(prefix, "");
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+const fieldKey = (name) => short(name, "FIELD_").toLowerCase();
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v; else node.setAttribute(k, v);
+  }
+  for (const c of children) node.append(c);
+  return node;
+}
+
+function showMsg(id, kind, text) {
+  const node = $(id);
+  node.className = "msg" + (kind ? " " + kind : "");
+  node.textContent = text || "";
+}
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const err = new Error(data ? `${data.code}: ${data.error}` : `HTTP ${res.status}`);
+    throw err;
+  }
+  return data;
+}
+
+// A field missing from the proto enum is shown greyed out and cannot be selected.
+async function loadFields() {
+  const options = await api("GET", "/api/fields");
+  fieldNames = options.filter((f) => f.available).map((f) => f.name);
+  $("fields").replaceChildren(...options.map((f) => {
+    const input = el("input", { type: "checkbox", name: "field", value: f.name });
+    input.checked = f.name === fieldNames[0];
+    input.disabled = !f.available;
+    const label = el("label", {}, input, fieldKey(f.name));
+    if (!f.available) {
+      label.className = "disabled";
+      label.title = `${f.name} is not in the proto yet`;
+    }
+    return label;
+  }));
+}
+
+function selectedFields() {
+  return [...document.querySelectorAll("input[name=field]:checked")].map((i) => i.value);
+}
+
+function randomFields() {
+  const chosen = fieldNames.filter(() => Math.random() < 0.5);
+  return chosen.length ? chosen : [pick(fieldNames)];
+}
+
+$("create").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const form = new FormData(ev.target);
+  try {
+    const e = await api("POST", "/api/enrichments", {
+      first_name: form.get("first_name"),
+      last_name: form.get("last_name"),
+      domain: form.get("domain"),
+      fields: selectedFields(),
+    });
+    showMsg("create-msg", "ok", `Created ${e.id}`);
+    refresh();
+  } catch (err) {
+    showMsg("create-msg", "error", err.message);
+  }
+});
+
+$("random").addEventListener("click", async () => {
+  const n = Math.max(1, Math.min(200, Number($("random-count").value) || 1));
+  let ok = 0;
+  try {
+    for (let i = 0; i < n; i++) {
+      await api("POST", "/api/enrichments", {
+        first_name: pick(FIRST), last_name: pick(LAST), domain: pick(DOMAINS), fields: randomFields(),
+      });
+      ok++;
+    }
+    showMsg("create-msg", "ok", `Created ${ok} random enrichments`);
+  } catch (err) {
+    showMsg("create-msg", "error", `Created ${ok}/${n}. ${err.message}`);
+  }
+  refresh();
+});
+
+async function remove(id) {
+  try {
+    await api("DELETE", `/api/enrichments/${id}`);
+    refresh();
+  } catch (err) {
+    showMsg("list-msg", "error", err.message);
+  }
+}
+
+function renderData(e) {
+  const asked = new Set((e.fields || []).map(fieldKey));
+  const keys = Object.keys(e).filter((k) => !META.has(k) && (asked.has(k) || e[k]));
+  if (!keys.length) return el("span", { class: "missing" }, "—");
+  return el("div", { class: "data" }, ...keys.map((k) => {
+    const value = e[k] ? el("span", { class: "mono" }, e[k]) : el("span", { class: "missing" }, "not found");
+    return el("div", {}, el("span", { class: "k" }, k + ": "), value);
+  }));
+}
+
+function renderRows(items) {
+  const counts = {};
+  const rows = items.map((e) => {
+    const st = short(e.status, "STATUS_");
+    counts[st] = (counts[st] || 0) + 1;
+    const created = e.created_at ? new Date(e.created_at).toLocaleTimeString() : "";
+    const del = el("button", { class: "link", title: "Delete" }, "Delete");
+    del.addEventListener("click", () => remove(e.id));
+    return el("tr", {},
+      el("td", {}, `${e.first_name} ${e.last_name}`, el("br"), el("span", { class: "mono" }, e.domain)),
+      el("td", {}, el("span", { class: "badge " + st }, st)),
+      el("td", {}, renderData(e)),
+      el("td", { class: "error-text" }, e.error || ""),
+      el("td", { class: "mono" }, created),
+      el("td", { class: "mono" }, (e.id || "").slice(0, 8)),
+      el("td", {}, del),
+    );
+  });
+  $("rows").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: "7", class: "empty-row" }, "No enrichment yet"))]));
+  $("counts").replaceChildren(...Object.entries(counts).map(([st, n]) => el("span", { class: "badge " + st }, `${st} ${n}`)));
+}
+
+// The status filter is greyed out until ListEnrichmentsRequest has a "status" field.
+async function loadStatusFilter() {
+  const filter = await api("GET", "/api/status-filter");
+  const select = $("status-filter");
+  select.append(...filter.statuses.map((st) => el("option", { value: st }, short(st, "STATUS_"))));
+  select.disabled = !filter.available;
+  if (filter.available) select.removeAttribute("title");
+  select.addEventListener("change", refresh);
+}
+
+async function refresh() {
+  const status = $("status-filter").value;
+  try {
+    renderRows(await api("GET", "/api/enrichments?limit=100" + (status ? "&status=" + encodeURIComponent(status) : "")));
+    showMsg("list-msg");
+  } catch (err) {
+    showMsg("list-msg", "error", err.message);
+  }
+}
+
+loadFields().catch((err) => showMsg("create-msg", "error", err.message));
+loadStatusFilter().catch((err) => showMsg("list-msg", "error", err.message));
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

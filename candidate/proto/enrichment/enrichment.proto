@@ -1,0 +1,74 @@
+syntax = "proto3";
+
+package enrichment;
+
+option go_package = "fullenrich-light/gen/enrichment;enrichmentpb";
+
+import "google/protobuf/timestamp.proto";
+
+service EnrichmentService {
+  rpc CreateEnrichment(CreateEnrichmentRequest) returns (Enrichment);
+  rpc GetEnrichment(GetEnrichmentRequest) returns (Enrichment);
+  rpc ListEnrichments(ListEnrichmentsRequest) returns (stream Enrichment);
+  rpc DeleteEnrichment(DeleteEnrichmentRequest) returns (DeleteEnrichmentResponse);
+}
+
+// Data an enrichment can ask for.
+enum Field {
+  FIELD_UNSPECIFIED = 0;
+  FIELD_EMAIL = 1;
+  FIELD_PHONE = 2;
+  FIELD_GAMERTAG = 3;
+}
+
+enum Status {
+  STATUS_UNSPECIFIED = 0;
+  STATUS_PENDING = 1;
+  STATUS_PROCESSING = 2;
+  STATUS_DONE = 3;
+  STATUS_FAILED = 4;
+}
+
+// Enrichment is a request to find the contact data of a person, with the data found.
+message Enrichment {
+  string id = 1;
+  string first_name = 2;
+  string last_name = 3;
+  string domain = 4;
+  // Fields asked by the client.
+  repeated Field fields = 5;
+  Status status = 6;
+  // Why the enrichment failed. Empty when it did not fail.
+  string error = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+  // Data found. Empty when not found (yet).
+  string email = 10;
+  string phone = 11;
+  string gamertag = 12;
+}
+
+message CreateEnrichmentRequest {
+  string first_name = 1;
+  string last_name = 2;
+  string domain = 3;
+  // At least one field.
+  repeated Field fields = 4;
+}
+
+message GetEnrichmentRequest {
+  string id = 1;
+}
+
+message ListEnrichmentsRequest {
+  int32 limit = 1;
+  int32 offset = 2;
+  // Only the enrichments with this status. Not set: all statuses.
+  optional Status status = 3;
+}
+
+message DeleteEnrichmentRequest {
+  string id = 1;
+}
+
+message DeleteEnrichmentResponse {}
